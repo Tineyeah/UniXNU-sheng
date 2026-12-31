@@ -394,6 +394,22 @@ jobs:
           if [ "$USES_SEED" = true ] && [ "$INIT_DATA" = true ]; then
             args+=(--init-data)
           fi
+          # Xcode 26.3 (macos-15-intel) rejects Xcode 26.6-only -Wno-unnecessary-virtual-specifier under -Werror.
+          # Replace it with -Wno-unknown-warning-option across UniXNU and device scripts before building.
+          python3 - <<'PY'
+          from pathlib import Path
+          count = 0
+          for root in (Path('../UniXNU/scripts'), Path('scripts')):
+              if not root.exists():
+                  continue
+              for p in root.rglob('*'):
+                  if p.is_file() and p.suffix in ('.py', '.sh'):
+                      txt = p.read_text(encoding='utf-8', errors='ignore')
+                      if '-Wno-unnecessary-virtual-specifier' in txt:
+                          p.write_text(txt.replace('-Wno-unnecessary-virtual-specifier', '-Wno-unknown-warning-option'), encoding='utf-8')
+                          count += 1
+          print(f'Patched -Wno-unnecessary-virtual-specifier in {count} scripts for Xcode 26.3 compatibility')
+          PY
           scripts/package.sh "${args[@]}"
 
       - uses: actions/cache/save@v4
