@@ -317,6 +317,29 @@ PY
   fi
 }
 
+# Tri-boot safety: force ShengUfs to select ONLY the dedicated "unixnu" GPT partition
+# so HyperOS "userdata" and Windows 11 "win11" are never touched.
+if [ "$OS_ARG" = macos-27 ]; then
+  python3 - "$DEVICE/drivers/ShengUfs/RootLayout.h" <<'PY'
+from pathlib import Path
+import sys
+
+header = Path(sys.argv[1])
+src = header.read_text()
+original = 'static const char wanted[] = "userdata";'
+dedicated = 'static const char wanted[] = "unixnu";'
+if src.count(original) == 1 and dedicated not in src:
+    src = src.replace(original, dedicated)
+    src = src.replace('duplicate userdata partition', 'duplicate unixnu partition')
+    src = src.replace('no userdata partition', 'no unixnu partition')
+    src = src.replace('userdata first block read', 'unixnu first block read')
+    header.write_text(src)
+if src.count(dedicated) != 1 or original in src:
+    raise SystemExit("Unexpected ShengUfs root selector")
+print("Tri-boot: ShengUfs locked to dedicated unixnu GPT partition")
+PY
+fi
+
 run_unixnu "${RELEASE_ARGS[@]}"
 
 # Resolve active work directory and emit explicit boot-<ram>gb.img target(s).
