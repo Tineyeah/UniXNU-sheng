@@ -226,6 +226,10 @@ jobs:
           for name in clang lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
             ln -sf "$PWD/llvm-prebuilt/bin/$name" "$TOOLCHAIN_DIR/$name"
           done
+          # Expose non-clang LLVM utilities (like llvm-objcopy for NativeMetal) on PATH without shadowing Xcode clang
+          for name in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy llvm-readobj; do
+            [ -x "$PWD/llvm-prebuilt/bin/$name" ] && ln -sf "$PWD/llvm-prebuilt/bin/$name" "$HOME/.local/bin/$name"
+          done
 
           # 2. Prebuilt ipsw + prebuilt Khronos glslangValidator (universal macOS, 2s download)
           curl -fsSL -o /tmp/ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_x86_64.tar.gz"
