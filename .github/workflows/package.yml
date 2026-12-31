@@ -226,10 +226,70 @@ jobs:
           for name in clang lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
             ln -sf "$PWD/llvm-prebuilt/bin/$name" "$TOOLCHAIN_DIR/$name"
           done
-          # Expose non-clang LLVM utilities (like llvm-objcopy for NativeMetal) on PATH without shadowing Xcode clang
-          for name in lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy llvm-readobj; do
+          # Expose non-clang LLVM utilities (like llvm-objcopy for NativeMetal) on PATH without shadowing Xcode clang.
+          # Wrap llvm-objcopy so LLVM 19.1.7 supports Mach-O --globalize-symbol (added in LLVM 20+) and also expose
+          # at /usr/local/opt/llvm/bin for scripts querying `brew --prefix llvm`.
+          for name in lld-link llvm-lib llvm-rc llvm-nm llvm-readobj; do
             [ -x "$PWD/llvm-prebuilt/bin/$name" ] && ln -sf "$PWD/llvm-prebuilt/bin/$name" "$HOME/.local/bin/$name"
           done
+          cat > "$HOME/.local/bin/llvm-objcopy" <<'PYEOF'
+          #!/usr/bin/env python3
+          import os, struct, subprocess, sys
+          from pathlib import Path
+
+          REAL = os.environ["REAL_LLVM_OBJCOPY"]
+          args = sys.argv[1:]
+          globalize = []
+          filtered = []
+          pos = []
+          i = 0
+          while i < len(args):
+              a = args[i]
+              if a.startswith("--globalize-symbol="):
+                  globalize.append(a.split("=", 1)[1])
+              elif a == "--globalize-symbol" and i + 1 < len(args):
+                  globalize.append(args[i + 1])
+                  i += 1
+              else:
+                  filtered.append(a)
+                  if not a.startswith("-"):
+                      pos.append(a)
+              i += 1
+
+          subprocess.run([REAL, *filtered], check=True)
+
+          if globalize and pos:
+              out_path = Path(pos[-1])
+              data = bytearray(out_path.read_bytes())
+              magic, _, _, _, ncmds, _, _, _ = struct.unpack_from("<8I", data, 0)
+              if magic == 0xFEEDFACF:
+                  off = 32
+                  symtab = None
+                  for _ in range(ncmds):
+                      cmd, cmdsize = struct.unpack_from("<II", data, off)
+                      if cmd == 0x2:
+                          symtab = struct.unpack_from("<4I", data, off + 8)
+                      off += cmdsize
+                  if symtab is not None:
+                      symoff, nsyms, stroff, _ = symtab
+                      targets = set(globalize) | {"_" + s for s in globalize}
+                      for idx in range(nsyms):
+                          eoff = symoff + idx * 16
+                          n_strx, n_type, _, _, _ = struct.unpack_from("<IBBHQ", data, eoff)
+                          end = data.find(b"\x00", stroff + n_strx)
+                          name = data[stroff + n_strx:end].decode("utf-8", errors="ignore")
+                          if name in targets:
+                              data[eoff + 4] = n_type | 0x01
+                      out_path.write_bytes(data)
+          PYEOF
+          chmod +x "$HOME/.local/bin/llvm-objcopy"
+          ln -sf "$HOME/.local/bin/llvm-objcopy" "$TOOLCHAIN_DIR/llvm-objcopy"
+          echo "REAL_LLVM_OBJCOPY=$PWD/llvm-prebuilt/bin/llvm-objcopy" >> "$GITHUB_ENV"
+          mkdir -p /usr/local/opt/llvm/bin || true
+          for name in clang lld-link llvm-lib llvm-rc llvm-nm llvm-readobj llvm-ar llvm-strip; do
+            [ -x "$PWD/llvm-prebuilt/bin/$name" ] && ln -sf "$PWD/llvm-prebuilt/bin/$name" "/usr/local/opt/llvm/bin/$name" || true
+          done
+          ln -sf "$HOME/.local/bin/llvm-objcopy" "/usr/local/opt/llvm/bin/llvm-objcopy" || true
 
           # 2. Prebuilt ipsw + prebuilt Khronos glslangValidator (universal macOS, 2s download)
           curl -fsSL -o /tmp/ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_x86_64.tar.gz"
