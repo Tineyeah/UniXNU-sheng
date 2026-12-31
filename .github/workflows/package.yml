@@ -232,9 +232,10 @@ jobs:
           tar -xzf /tmp/ipsw.tar.gz -C "$HOME/.local/bin" ipsw
           rm -f /tmp/ipsw.tar.gz
 
-          # 3. Install only missing small tools (cmake, ninja, openssl, zstd, rustup are usually preinstalled)
+          # 3. Install only missing small tools (do NOT upgrade preinstalled cmake or build glslang/spirv-tools from source!)
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
           MISSING=()
-          for pair in "dtc:dtc" "mformat:mtools" "unifdef:unifdef" "cmake:cmake" "ninja:ninja" "zstd:zstd" "pkg-config:pkgconf" "glslangValidator:glslang"; do
+          for pair in "dtc:dtc" "mformat:mtools" "unifdef:unifdef" "cmake:cmake" "ninja:ninja" "zstd:zstd" "pkg-config:pkgconf"; do
             cmd="${pair%%:*}"
             pkg="${pair##*:}"
             command -v "$cmd" >/dev/null 2>&1 || MISSING+=("$pkg")
