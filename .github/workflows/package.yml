@@ -227,10 +227,17 @@ jobs:
             ln -sf "$PWD/llvm-prebuilt/bin/$name" "$TOOLCHAIN_DIR/$name"
           done
 
-          # 2. Prebuilt ipsw
+          # 2. Prebuilt ipsw + prebuilt Khronos glslangValidator (universal macOS, 2s download)
           curl -fsSL -o /tmp/ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_x86_64.tar.gz"
           tar -xzf /tmp/ipsw.tar.gz -C "$HOME/.local/bin" ipsw
           rm -f /tmp/ipsw.tar.gz
+
+          curl -fsSL -o /tmp/glslang.tar.gz "https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-macos-universal-release.tar.gz"
+          mkdir -p /tmp/glslang-extract
+          tar -xzf /tmp/glslang.tar.gz -C /tmp/glslang-extract
+          cp -f /tmp/glslang-extract/bin/glslang* "$HOME/.local/bin/"
+          chmod +x "$HOME/.local/bin"/glslang*
+          rm -rf /tmp/glslang.tar.gz /tmp/glslang-extract
 
           # 3. Install only missing small tools (do NOT upgrade preinstalled cmake or build glslang/spirv-tools from source!)
           export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
