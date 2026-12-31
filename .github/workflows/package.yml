@@ -210,24 +210,53 @@ jobs:
 
       - name: tools
         run: |
-          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
-          LLVM_PREFIX=$(brew --prefix llvm)
-          LLD_PREFIX=$(brew --prefix lld)
+          # macos-15-intel (x86_64): Homebrew dropped x86_64 bottles for LLVM/LLD in late 2026.
+          # Use official prebuilt LLVM 19.1.7 + ipsw binaries (30s total) instead of compiling LLVM from source!
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+
+          # 1. Prebuilt LLVM 19.1.7 (includes clang, lld-link, llvm-lib, llvm-rc, llvm-nm, llvm-objcopy)
+          curl -fsSL -o /tmp/llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-macOS-X64.tar.xz"
+          mkdir -p "$PWD/llvm-prebuilt"
+          tar -xJf /tmp/llvm.tar.xz -C "$PWD/llvm-prebuilt" --strip-components=1
+          rm -f /tmp/llvm.tar.xz
+          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
+          mkdir -p "$TOOLCHAIN_DIR"
+          for name in clang lld-link llvm-lib llvm-rc llvm-nm llvm-objcopy; do
+            ln -sf "$PWD/llvm-prebuilt/bin/$name" "$TOOLCHAIN_DIR/$name"
+          done
+
+          # 2. Prebuilt ipsw
+          curl -fsSL -o /tmp/ipsw.tar.gz "https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_x86_64.tar.gz"
+          tar -xzf /tmp/ipsw.tar.gz -C "$HOME/.local/bin" ipsw
+          rm -f /tmp/ipsw.tar.gz
+
+          # 3. Install only missing small tools (cmake, ninja, openssl, zstd, rustup are usually preinstalled)
+          MISSING=()
+          for pair in "dtc:dtc" "mformat:mtools" "unifdef:unifdef" "cmake:cmake" "ninja:ninja" "zstd:zstd" "pkg-config:pkgconf" "glslangValidator:glslang"; do
+            cmd="${pair%%:*}"
+            pkg="${pair##*:}"
+            command -v "$cmd" >/dev/null 2>&1 || MISSING+=("$pkg")
+          done
+          if [ ! -x "$(brew --prefix bison 2>/dev/null)/bin/bison" ]; then
+            MISSING+=(bison)
+          fi
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            brew install "${MISSING[@]}"
+          fi
           BISON_PREFIX=$(brew --prefix bison)
-          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
           {
             echo "$HOME/.cargo/bin"
             echo "$BISON_PREFIX/bin"
           } >> "$GITHUB_PATH"
-          TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
-          mkdir -p "$TOOLCHAIN_DIR"
-          for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
-            ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
-          done
-          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
           echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
           echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
           echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
+
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          fi
 
           RUST_CHANNEL="stable"
           if [ -f "NativeMetal/rust-toolchain.toml" ]; then
